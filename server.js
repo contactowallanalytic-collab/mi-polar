@@ -1,6 +1,8 @@
 // Mi Polar: resumen de hoy (sueño, pasos, kcal y pulso) con Polar AccessLink.
 // No guarda nada en el servidor: el token de cada persona va cifrado en su propia cookie.
 const http = require("http");
+const fs = require("fs");
+const path = require("path");
 const crypto = require("crypto");
 
 const env = process.env;
@@ -122,8 +124,24 @@ function dashboard(d) {
 <p class="big">${h ? fmt(h.last) + " ppm" : "–"}</p>
 <p class="sub">${h ? `A las ${esc(h.at)} · mínima ${fmt(h.min)} · máxima ${fmt(h.max)}` : "Sin datos de hoy"}</p></section>
 ${d.failed ? '<p class="sub">Polar no ha devuelto algún dato. Prueba a actualizar.</p>' : ""}
-<a class="btn" href="/">Actualizar</a><a class="link" href="/salir">Cerrar sesión</a>`);
+<a class="btn" href="/">Actualizar</a><a class="link" href="/widget">Poner widget en el iPhone</a><a class="link" href="/salir">Cerrar sesión</a>`);
 }
+
+// La clave del widget es distinta de la cookie: solo sirve para leer el resumen.
+const widgetPage = token => {
+  const code = fs.readFileSync(path.join(__dirname, "widget.scriptable.js"), "utf8")
+    .replace("__BASE__", () => BASE).replace("__CLAVE__", () => seal("w:" + token));
+  return page(`<h1>Widget</h1><p class="sub">Para iPhone, con la app Scriptable</p>
+<div class="card" style="margin-top:16px"><p>1. Instala <b>Scriptable</b> desde la App Store.</p>
+<p class="sub">2. Toca aquí abajo en «Copiar código».</p>
+<p class="sub">3. En Scriptable toca +, pega el código y llama al script Mi Polar.</p>
+<p class="sub">4. En la pantalla de inicio añade un widget de Scriptable, mantenlo pulsado, «Editar widget» y en Script elige Mi Polar.</p></div>
+<textarea id="code" readonly rows="4" style="width:100%;background:#161a23;color:#9aa3b5;border:0;border-radius:12px;padding:10px;font-size:11px">${esc(code)}</textarea>
+<a class="btn" href="#" id="copy">Copiar código</a>
+<p class="sub">El código lleva tu clave personal. No lo compartas ni lo pegues en ningún chat.</p>
+<a class="link" href="/">Volver</a>
+<script>document.getElementById("copy").onclick=async e=>{e.preventDefault();const t=document.getElementById("code");try{await navigator.clipboard.writeText(t.value)}catch{t.select();document.execCommand("copy")}e.target.textContent="Copiado"}</script>`);
+};
 
 const welcome = msg => page(`<h1>Mi Polar</h1><p class="sub">Tu sueño, pasos, kcal y pulso</p>
 ${msg ? `<p class="card">${esc(msg)}</p>` : ""}<a class="btn" href="/entrar">Entrar con Polar</a>`);
@@ -139,6 +157,14 @@ async function handle(req, res) {
   if (url.pathname === "/salud") return send(res, 200, "ok");
   if (!ID || !SECRET) return send(res, 200, page('<h1>Mi Polar</h1><p class="card">Faltan las dos claves de Polar en Render (POLAR_CLIENT_ID y POLAR_CLIENT_SECRET).</p>'));
   const jar = cookies(req);
+
+  if (url.pathname === "/datos") {
+    const json = (status, body) => { res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
+    const plain = open((req.headers.authorization || "").replace(/^Bearer /, ""));
+    if (!plain || !plain.startsWith("w:")) return json(401, { error: "clave no valida" });
+    try { return json(200, await summary(plain.slice(2))); }
+    catch (e) { return json(e.auth ? 401 : 502, { error: "sin datos" }); }
+  }
 
   if (url.pathname === "/entrar") {
     const state = crypto.randomBytes(16).toString("hex");
@@ -166,6 +192,11 @@ async function handle(req, res) {
     });
     if (!reg.ok && reg.status !== 409) return send(res, 502, welcome("Polar no ha podido dar de alta la cuenta (" + reg.status + ")."));
     return redirect(res, "/", cookie("sesion", seal(t.access_token), 31536000));
+  }
+
+  if (url.pathname === "/widget") {
+    const t = jar.sesion && open(jar.sesion);
+    return t ? send(res, 200, widgetPage(t)) : redirect(res, "/");
   }
 
   if (url.pathname === "/salir") return redirect(res, "/", cookie("sesion", "", 0));
