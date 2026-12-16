@@ -125,7 +125,7 @@ ${d.failed ? '<p class="sub">Polar no ha devuelto algún dato. Prueba a actualiz
 <a class="btn" href="/">Actualizar</a><a class="link" href="/salir">Cerrar sesión</a>`);
 }
 
-const welcome = msg => page(`<h1>Mi Polar</h1><p class="date">Tu sueño, pasos, kcal y pulso</p>
+const welcome = msg => page(`<h1>Mi Polar</h1><p class="sub">Tu sueño, pasos, kcal y pulso</p>
 ${msg ? `<p class="card">${esc(msg)}</p>` : ""}<a class="btn" href="/entrar">Entrar con Polar</a>`);
 
 function send(res, status, html, headers = {}) {
